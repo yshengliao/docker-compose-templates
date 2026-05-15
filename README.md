@@ -4,61 +4,40 @@
 
 ---
 
-Welcome to my Docker Compose template repository! 🎉 This is where I store all the handy scripts I use to spin up services quickly. Whether you need a simple development setup or something more sophisticated, this collection has you covered. Think of it as a toolbox—grab what you need and launch! 🚀
+A collection of ready-to-use Docker Compose templates for local development.
 
-## Docker Guide
+## Templates
 
-To get started with these templates, make sure you have Docker installed. You can follow the installation instructions on the [Docker website](https://docs.docker.com/get-docker/). Docker Compose is a powerful tool that simplifies managing multiple containers locally.
+| Template | Description | Key Image(s) |
+|---|---|---|
+| [awsdynamodb_local](./awsdynamodb_local/) | AWS DynamoDB Local | `amazon/dynamodb-local` |
+| [clickhouse_4.8](./clickhouse_4.8/) | ClickHouse OLAP database | `clickhouse/clickhouse-server:24.8` |
+| [clickhouse_5.3](./clickhouse_5.3/) | ClickHouse OLAP database (LTS) | `clickhouse/clickhouse-server:25.3` |
+| [jaeger](./jaeger/) | Jaeger distributed tracing | `jaegertracing/all-in-one:latest` |
+| [kafka_7.7.0](./kafka_7.7.0/) | Confluent Kafka + Schema Registry + UI | `confluentinc/cp-kafka:7.7.0` |
+| [mysql_8.3](./mysql_8.3/) | MySQL relational database | `mysql:8.3` |
+| [nsq](./nsq/) | NSQ distributed messaging | `nsqio/nsq` |
+| [postgres_16.1](./postgres_16.1/) | PostgreSQL + Adminer | `postgres:16.1` |
+| [qdrant_mcp_hybrid](./qdrant_mcp_hybrid/) | Qdrant + MCP Server (Hybrid Search) | `qdrant/qdrant` + custom build |
+| [redis_6](./redis_6/) | Redis in-memory store | `redis:6-alpine` |
+| [redis_7.0.11](./redis_7.0.11/) | Redis in-memory store | `redis:7.0.11-alpine` |
 
-Once you’re set up, use the following command in any folder containing a `docker-compose.yml` file:
+## Quick Start
 
 ```bash
-docker-compose up -d
+git clone https://github.com/yshengliao/docker-compose-templates.git
+cd docker-compose-templates/<template-directory>
+docker compose up -d
 ```
-
-When you’re finished, you can shut down all the containers with:
-
-```bash
-docker-compose down
-```
-
-That’s all it takes! 🚀
-
-## Directory Structure
-
-- `docker-compose.yml`: The default template for a quick start.
-- Subdirectories: Specialized setups for specific environments or services.
-
-## Usage
-
-1. Clone the repository:
-
-   ```bash
-   git clone https://github.com/yshengliao/docker-compose-templates.git
-   ```
-
-2. Navigate to the template you want:
-
-   ```bash
-   cd docker-compose-templates/<template-directory>
-   ```
-
-3. Launch the services:
-
-   ```bash
-   docker-compose up -d
-   ```
 
 ## Docker Compose Version Notice
 
-As of newer versions of Docker Compose, the `version` attribute in the `docker-compose.yml` file is no longer required. I’ve removed it from all templates in this repository to ensure compatibility with the latest versions and reduce confusion.
+The `version` attribute in `docker-compose.yml` is no longer required in modern Docker Compose and has been removed from all templates.
 
 ## License
 
-This work is licensed under the CC0 1.0 Universal (CC0 1.0) Public Domain Dedication. Feel free to copy, modify, or distribute it—even for commercial use—without needing to ask permission.
-
-For more details, see the [LICENSE](./LICENSE) file or check the full legal text at <https://creativecommons.org/publicdomain/zero/1.0/legalcode>.
+CC0 1.0 Universal — see [LICENSE](./LICENSE).
 
 ## Disclaimer
 
-These templates are used by the author for personal development. Be sure to evaluate their suitability for your own needs, especially in production environments. The author makes no guarantees regarding the functionality, security, or stability of these configurations.
+These templates are for personal development use. Evaluate their suitability for your own needs, especially in production environments.
