@@ -1,0 +1,17 @@
+# Environment variables — contains API keys
+.env
+*.env
+
+# Qdrant persistent storage — large binary data
+data/
+
+# Memory backup exports — may contain sensitive data
+*.jsonl
+
+# fastembed model cache
+models_cache/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
