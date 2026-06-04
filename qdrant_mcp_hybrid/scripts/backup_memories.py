@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Backup all points from the claude_memory collection to a JSONL file.
+Backup all points from a Qdrant collection to a JSONL file.
 Exports only payloads (document + metadata), no vectors.
 
 Usage:
@@ -68,7 +68,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Backup Qdrant collection to JSONL")
     parser.add_argument("--host", default="localhost", help="Qdrant host")
     parser.add_argument("--port", type=int, default=6333, help="Qdrant port")
-    parser.add_argument("--collection", default="claude_memory", help="Collection name")
+    parser.add_argument("--collection", default="knowledge_base", help="Collection name")
     parser.add_argument("--output", default="backup.jsonl", help="Output JSONL file path")
     args = parser.parse_args()
 

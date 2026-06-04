@@ -34,6 +34,18 @@ docker compose up -d
 
 The `version` attribute in `docker-compose.yml` is no longer required in modern Docker Compose and has been removed from all templates.
 
+## Security Notes
+
+These templates favor convenience for **local development**. Review the following before using them anywhere beyond your local machine:
+
+- **Port binding**: Most services publish their ports on all interfaces (`0.0.0.0`). To restrict access, bind to `127.0.0.1:PORT:PORT` or use a firewall.
+- **Example passwords**: Values such as MySQL `example`/`password`, PostgreSQL `example`, and ClickHouse `*1234` (plus the empty default-user password) are placeholders — change them before any non-local use.
+- **Services without authentication by default**: Redis, the Qdrant REST API, the ClickHouse `default` user (which also allows any IP via `::/0`), NSQ, Kafka UI / Control Center, Adminer, and the Jaeger UI ship with no auth. Do not expose them to untrusted networks.
+- **`latest` image tags**: qdrant, jaeger, kafka-ui, and adminer use `latest`. Pin a specific version for reproducible deployments.
+- **No TLS**: Traffic is plaintext. Put a reverse proxy / TLS termination in front for any remote access.
+
+The [`qdrant_mcp_hybrid`](./qdrant_mcp_hybrid/) template includes additional, template-specific security notes.
+
 ## License
 
 CC0 1.0 Universal — see [LICENSE](./LICENSE).

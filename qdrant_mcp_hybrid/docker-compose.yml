@@ -33,7 +33,7 @@ services:
     logging: *default-logging
     environment:
       - QDRANT_URL=http://qdrant:6333
-      - COLLECTION_NAME=${COLLECTION_NAME:-claude_memory}
+      - COLLECTION_NAME=${COLLECTION_NAME:-knowledge_base}
       - EMBEDDING_PROVIDER=${EMBEDDING_PROVIDER:-fastembed}
       - EMBEDDING_MODEL=${EMBEDDING_MODEL:-models/gemini-embedding-2-preview}
       - GEMINI_API_KEY
