@@ -94,7 +94,7 @@ cp .env.example .env
 | 環境變數 | 預設值 | 說明 |
 | :--- | :--- | :--- |
 | `EMBEDDING_PROVIDER` | `fastembed` | Dense Embedding 供應商（`fastembed` 或 `gemini`） |
-| `COLLECTION_NAME` | `claude_memory` | Qdrant collection 名稱 |
+| `COLLECTION_NAME` | `knowledge_base` | Qdrant collection 名稱 |
 | `EMBEDDING_MODEL` | `models/gemini-embedding-2-preview` | 僅 `gemini` 模式使用 |
 | `GEMINI_API_KEY` | — | 僅 `gemini` 模式需要，從 [aistudio.google.com](https://aistudio.google.com) 取得 |
 | `SPARSE_EMBEDDING_MODEL` | `Qdrant/bm25` | Sparse 向量模型 |
