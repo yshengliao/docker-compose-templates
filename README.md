@@ -40,8 +40,8 @@ These templates favor convenience for **local development**. Review the followin
 
 - **Port binding**: Most services publish their ports on all interfaces (`0.0.0.0`). To restrict access, bind to `127.0.0.1:PORT:PORT` or use a firewall.
 - **Example passwords**: Values such as MySQL `example`/`password`, PostgreSQL `example`, and ClickHouse `*1234` (plus the empty default-user password) are placeholders — change them before any non-local use.
-- **Services without authentication by default**: Redis, the Qdrant REST API, the ClickHouse `default` user (which also allows any IP via `::/0`), NSQ, Kafka UI / Control Center, Adminer, and the Jaeger UI ship with no auth. Do not expose them to untrusted networks.
-- **`latest` image tags**: qdrant, jaeger, kafka-ui, and adminer use `latest`. Pin a specific version for reproducible deployments.
+- **Services without authentication by default**: Redis, the Qdrant REST API, the ClickHouse `default` user (which also allows any IP via `::/0`), NSQ, Kafka UI / Control Center, Adminer, the Jaeger UI, and DynamoDB Local (`awsdynamodb_local`, which accepts any credentials) ship with no auth. Do not expose them to untrusted networks.
+- **`latest` / untagged images**: qdrant, jaeger, kafka-ui, and adminer use `latest`; nsq (`nsqio/nsq`) and awsdynamodb_local (`amazon/dynamodb-local`) are untagged, which also resolves to `latest`. Pin a specific version for reproducible deployments.
 - **No TLS**: Traffic is plaintext. Put a reverse proxy / TLS termination in front for any remote access.
 
 The [`qdrant_mcp_hybrid`](./qdrant_mcp_hybrid/) template includes additional, template-specific security notes.

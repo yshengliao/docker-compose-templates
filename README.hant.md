@@ -40,8 +40,8 @@ docker compose up -d
 
 - **Port 綁定**：多數服務的 port 都發佈在所有網路介面（`0.0.0.0`）。如需限制存取，請改綁 `127.0.0.1:PORT:PORT` 或以防火牆控管。
 - **範例密碼**：如 MySQL 的 `example`/`password`、PostgreSQL 的 `example`、ClickHouse 的 `*1234`（以及 default 使用者的空密碼）都只是佔位值，任何非本地用途前務必更換。
-- **預設無認證的服務**：Redis、Qdrant REST API、ClickHouse `default` 使用者（且以 `::/0` 開放任意 IP）、NSQ、Kafka UI / Control Center、Adminer、Jaeger UI 皆無認證，切勿暴露於不受信任的網路。
-- **`latest` 標籤**：qdrant、jaeger、kafka-ui、adminer 使用 `latest`，正式部署請固定版本以確保可重現。
+- **預設無認證的服務**：Redis、Qdrant REST API、ClickHouse `default` 使用者（且以 `::/0` 開放任意 IP）、NSQ、Kafka UI / Control Center、Adminer、Jaeger UI、DynamoDB Local（`awsdynamodb_local`，接受任意憑證）皆無認證，切勿暴露於不受信任的網路。
+- **`latest` / 未指定 tag 的 image**：qdrant、jaeger、kafka-ui、adminer 使用 `latest`；nsq（`nsqio/nsq`）與 awsdynamodb_local（`amazon/dynamodb-local`）未指定 tag，同樣會解析為 `latest`。正式部署請固定版本以確保可重現。
 - **無 TLS**：流量為明文，遠端存取請在前方加反向代理 / TLS 終結。
 
 [`qdrant_mcp_hybrid`](./qdrant_mcp_hybrid/) 模板另有該模板專屬的安全注意事項。
