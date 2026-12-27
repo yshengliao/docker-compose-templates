@@ -2,7 +2,7 @@
 Patched qdrant.py — Hybrid Search (Dense + Sparse) with RRF Fusion.
 
 Replaces upstream src/mcp_server_qdrant/qdrant.py to add:
-- fastembed SparseTextEmbedding (BM25) alongside Gemini Dense vectors
+- fastembed SparseTextEmbedding (BM25) alongside dense vectors
 - Dual-vector upsert in store()
 - Prefetch + RRF fusion in search()
 """
@@ -108,12 +108,12 @@ class QdrantConnector:
         assert collection_name is not None
         await self._ensure_collection_exists(collection_name)
 
-        # Dense embedding (Gemini)
+        # Dense embedding
         embeddings = await self._embedding_provider.embed_documents([entry.content])
         vector_name = self._embedding_provider.get_vector_name()
 
         # Sparse embedding (BM25)
-        sparse_embeddings = list(self._sparse_model.embed([entry.content]))
+        sparse_embeddings = list(self._sparse_model.passage_embed([entry.content]))
         sparse_vector = models.SparseVector(
             indices=sparse_embeddings[0].indices.tolist(),
             values=sparse_embeddings[0].values.tolist(),
@@ -144,7 +144,7 @@ class QdrantConnector:
         query_filter: models.Filter | None = None,
     ) -> list[Entry]:
         """
-        Hybrid search: Dense (Gemini) + Sparse (BM25) with RRF fusion.
+        Hybrid search: Dense + Sparse (BM25) with RRF fusion.
         :param query: The query to use for the search.
         :param collection_name: The name of the collection to search in.
         :param limit: The maximum number of entries to return.
@@ -156,12 +156,12 @@ class QdrantConnector:
         if not collection_exists:
             return []
 
-        # Dense query vector (Gemini)
+        # Dense query vector
         query_vector = await self._embedding_provider.embed_query(query)
         vector_name = self._embedding_provider.get_vector_name()
 
         # Sparse query vector (BM25)
-        sparse_embeddings = list(self._sparse_model.embed([query]))
+        sparse_embeddings = list(self._sparse_model.query_embed([query]))
         sparse_query = models.SparseVector(
             indices=sparse_embeddings[0].indices.tolist(),
             values=sparse_embeddings[0].values.tolist(),

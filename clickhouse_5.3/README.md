@@ -1,6 +1,6 @@
 # ClickHouse 25.3 compatibility example
 
-Local development only. Default image: `clickhouse/clickhouse-server:25.3`. Published host ports: 8123, 9000 (loopback only).
+Local development only. Default image: `clickhouse/clickhouse-server:25.3.14.14`. Published host ports: 8123, 9000 (loopback only).
 
 ## Start
 

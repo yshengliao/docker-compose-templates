@@ -4,17 +4,32 @@ from __future__ import annotations
 import argparse, datetime, hashlib, hmac, json, os, re, shutil, socket, struct, subprocess, tempfile, time, uuid
 from pathlib import Path
 from urllib.request import Request, urlopen
-from urllib.error import HTTPError
 
 ROOT = Path(__file__).resolve().parents[1]
 PORT = re.compile(r'\$\{([A-Z][A-Z0-9_]*_PORT):-\d+\}')
 VAR = re.compile(r'\$\{([A-Z][A-Z0-9_]*)[:?}]')
 
-def run(args, *, cwd, env, timeout=120, input_text=None, check=True):
-    result = subprocess.run(args, cwd=cwd, env=env, input=input_text, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=timeout)
-    if check and result.returncode:
-        raise RuntimeError(f"{args[0]} failed ({result.returncode}):\n{result.stdout[-3000:]}")
-    return result
+def run(args, *, cwd, env, timeout=120, input_text=None):
+    return subprocess.run(args, cwd=cwd, env=env, input=input_text, text=True,
+                          capture_output=True, timeout=timeout, check=True)
+
+def failure(exc: Exception) -> str:
+    # Rendered Compose output, logs and exception messages may contain credentials.
+    if isinstance(exc, subprocess.CalledProcessError):
+        return f"exit {exc.returncode}"
+    return type(exc).__name__
+
+def copy_template(source: Path, dest: Path) -> None:
+    # Never copy private .env files, local data or model caches into the build context.
+    files = ['docker-compose.yml', '.env.example', 'Dockerfile', '.dockerignore', 'requirements.txt']
+    files.extend(str(p.relative_to(source)) for p in (source / 'patches').glob('*.py'))
+    for name in files:
+        path = source / name
+        if path.is_symlink() or path.parent.is_symlink():
+            raise ValueError('Expected regular template files')
+        if path.is_file():
+            (dest / name).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(path, dest / name)
 
 def http(port, path='/', *, data=None, headers=None, method=None):
     with urlopen(Request(f'http://127.0.0.1:{port}{path}', data=data, headers=headers or {}, method=method), timeout=10) as r:
@@ -25,7 +40,7 @@ def retry(fn, seconds=90):
     while time.monotonic()<end:
         try: return fn()
         except Exception as exc: last=exc;time.sleep(2)
-    raise RuntimeError(f'Probe timed out: {last}')
+    raise TimeoutError('Probe timed out') from last
 
 def free_port(used):
     while True:
@@ -80,12 +95,14 @@ def mcp_probe(port):
             value=next(v for v in events if v.get('id')==id)
         assert 'error' not in value,value
         return value['result']
-    init=call('initialize',{'protocolVersion':protocol,'capabilities':{},'clientInfo':{'name':'compose-smoke','version':'1.0'}},1)
+    init=retry(lambda:call('initialize',{'protocolVersion':protocol,'capabilities':{},'clientInfo':{'name':'compose-smoke','version':'1.0'}},1),seconds=180)
     protocol=init['protocolVersion'];call('notifications/initialized',{})
     tools=call('tools/list',{},2); names={t['name'] for t in tools['tools']};assert {'qdrant-store','qdrant-find'}<=names,names
     for i,(text,src) in enumerate([('合成測試：青色蘋果 sample-alpha','alpha'),('合成測試：青色蘋果 sample-beta','beta')],3):
         result=call('tools/call',{'name':'qdrant-store','arguments':{'information':text,'metadata':{'source':src}}},i);assert not result.get('isError'),result
-    found=call('tools/call',{'name':'qdrant-find','arguments':{'query':'青色蘋果','filter':{'source':'alpha'}}},5)
+    both=call('tools/call',{'name':'qdrant-find','arguments':{'query':'青色蘋果'}},5)
+    assert not both.get('isError') and all(x in json.dumps(both) for x in ('sample-alpha','sample-beta'))
+    found=call('tools/call',{'name':'qdrant-find','arguments':{'query':'青色蘋果','filter':{'source':'alpha'}}},6)
     txt=json.dumps(found,ensure_ascii=False);assert not found.get('isError') and 'sample-alpha' in txt and 'sample-beta' not in txt,txt[:1000]
 
 def verify(name, c, ports, control_center=False):
@@ -118,49 +135,67 @@ def verify(name, c, ports, control_center=False):
         assert isinstance(json.loads(http(ports['SCHEMA_REGISTRY_PORT'],'/subjects')[0]),list);retry(lambda:http(ports['KAFKA_UI_PORT']))
         if control_center: retry(lambda:http(ports['CONTROL_CENTER_PORT'],'/health'), seconds=180)
     elif name=='qdrant_mcp_hybrid':
-        assert 'result' in json.loads(http(ports['QDRANT_PORT'],'/collections')[0]);retry(lambda:mcp_probe(ports['MCP_PORT']),seconds=180)
+        assert 'result' in json.loads(http(ports['QDRANT_PORT'],'/collections')[0]);mcp_probe(ports['MCP_PORT'])
     else:raise ValueError(name)
 
 def main():
     parser=argparse.ArgumentParser();parser.add_argument('templates',nargs='*');parser.add_argument('--context',default='');parser.add_argument('--config-only',action='store_true');parser.add_argument('--control-center',action='store_true',help='also start and probe optional Kafka Control Center');args=parser.parse_args()
-    names=args.templates or sorted(x.parent.name for x in ROOT.glob('*/docker-compose.yml'))
+    if not __debug__:
+        parser.error('Smoke checks require assertions. Run Python without -O or PYTHONOPTIMIZE.')
+    available = {p.parent.name for p in ROOT.glob('*/docker-compose.yml')
+                 if p.is_file() and not p.is_symlink() and not p.parent.is_symlink()}
+    names = args.templates or sorted(available)
+    if not names or not set(names) <= available:
+        parser.error('Expected a template directory name from this repository')
     docker=['docker']+(['--context',args.context] if args.context else [])
     results=[]
     for name in names:
         source=ROOT/name
-        if not (source/'docker-compose.yml').is_file():raise ValueError(f'Unknown template: {name}')
         with tempfile.TemporaryDirectory(prefix='compose-smoke-') as temp:
-            dest=Path(temp)/name;shutil.copytree(source,dest,ignore=shutil.ignore_patterns('.env','data','dump','__pycache__','.DS_Store','*.jsonl'))
-            # Never consume inherited credentials or host-port overrides.
-            raw=(dest/'docker-compose.yml').read_text();env={k:v for k,v in os.environ.items() if k not in set(VAR.findall(raw)) and k not in {'COMPOSE_PROJECT_NAME','COMPOSE_PROFILES','COMPOSE_FILE'}}
-            used=set();ports={key:free_port(used) for key in set(PORT.findall(raw))};ports={k:v for k,v in ports.items() if k!='KAFKA_ADVERTISED_HOST'};env.update({k:str(v) for k,v in ports.items()})
+            dest=Path(temp)/name
+            copy_template(source, dest)
+            raw=(dest/'docker-compose.yml').read_text()
+            variables=set(VAR.findall(raw))
+            env={k:v for k,v in os.environ.items() if k not in variables and not k.startswith('COMPOSE_')}
+            used=set()
+            ports={key:free_port(used) for key in set(PORT.findall(raw))}
+            env.update({k:str(v) for k,v in ports.items()})
             run([str(ROOT/'scripts/init-env.sh'),str(dest)],cwd=dest,env=env)
             project='compose-smoke-'+uuid.uuid4().hex[:10];base=docker+['compose','--project-name',project,'--project-directory',str(dest),'-f',str(dest/'docker-compose.yml')]
             if args.control_center and name=='kafka_7.7.0':base+=['--profile','control-center']
             def c(cmd,**kwargs):return run(base+cmd,cwd=dest,env=env,**kwargs)
-            success=False;started=False;t=time.monotonic();message=''
+            success = started = False
+            t = time.monotonic()
+            stage = 'config'
+            message = 'interrupted'
             print('START',name,flush=True)
             try:
                 config=json.loads(c(['--profile','*','config','--format','json']).stdout)
+                assert config['name'] == project
+                published = []
                 for svc in config['services'].values():
                     assert 'container_name' not in svc
-                    for port in svc.get('ports',[]):assert port.get('host_ip')=='127.0.0.1',port
+                    for port in svc.get('ports',[]):
+                        assert port.get('host_ip') == '127.0.0.1'
+                        published.append(int(port['published']))
+                assert sorted(published) == sorted(ports.values())
                 if not args.config_only:
+                    stage='compose up'
                     started=True;c(['up','-d','--build','--wait','--wait-timeout','240'],timeout=720)
+                    stage='runtime probe'
                     verify(name,c,ports,args.control_center)
                 success=True;message='config' if args.config_only else 'runtime probe'
             except Exception as exc:
-                message=str(exc);print('FAIL',name,message[-2200:],flush=True)
-                if started:
-                    try:print(c(['logs','--tail','50'],check=False).stdout[-3000:],flush=True)
-                    except Exception:pass
+                message=f'{stage} failed ({failure(exc)})'
+                print('FAIL',name,message,flush=True)
             finally:
                 if started:
                     try:
-                        cleanup=c(['down','-v','--remove-orphans','--rmi','local'],timeout=120,check=False)
-                        if cleanup.returncode:success=False;message+='; cleanup failed';print(cleanup.stdout[-1500:],flush=True)
+                        c(['down','-v','--remove-orphans','--rmi','local'],timeout=120)
                     except Exception as exc:
-                        success=False;message+='; cleanup failed';print(str(exc),flush=True)
+                        success=False
+                        message+=f'; cleanup failed for {project} ({failure(exc)})'
+                        print(message,flush=True)
                 row={'template':name,'ok':success,'check':message[:200],'elapsed_s':round(time.monotonic()-t,1)};results.append(row);print('RESULT '+json.dumps(row),flush=True)
     print('SUMMARY '+json.dumps(results,ensure_ascii=False),flush=True)
     return 0 if all(x['ok'] for x in results) else 1

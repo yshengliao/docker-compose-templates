@@ -13,7 +13,7 @@ docker compose up -d
 docker compose ps
 ```
 
-PostgreSQL 16 maintenance image and Adminer at http://127.0.0.1:18080. Select PostgreSQL, server `db`, and the credentials from your private .env file. Existing PostgreSQL volumes require upstream-compatible upgrade procedures.
+PostgreSQL 16 and `adminer:5.4.1` at http://127.0.0.1:18080. Select PostgreSQL, server `db`, and the credentials from your private `.env` file. The [official image](https://hub.docker.com/_/postgres) creates `POSTGRES_USER` (default `app`) as a superuser on initialisation. Existing PostgreSQL volumes require upstream-compatible upgrade procedures.
 
 ## Configuration
 

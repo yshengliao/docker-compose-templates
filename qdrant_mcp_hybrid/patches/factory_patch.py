@@ -1,3 +1,4 @@
+# Modified from mcp-server-qdrant (Apache-2.0) to support the optional Gemini provider.
 from mcp_server_qdrant.embeddings.base import EmbeddingProvider
 from mcp_server_qdrant.embeddings.types import EmbeddingProviderType
 from mcp_server_qdrant.settings import EmbeddingProviderSettings

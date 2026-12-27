@@ -9,6 +9,7 @@
 !qdrant_mcp_hybrid/**/*.py
 !awsdynamodb_local/Dockerfile
 !awsdynamodb_local/.dockerignore
+!qdrant_mcp_hybrid/requirements.txt
 !qdrant_mcp_hybrid/Dockerfile
 !qdrant_mcp_hybrid/.dockerignore
 !scripts/*.py

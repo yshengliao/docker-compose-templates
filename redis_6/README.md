@@ -1,6 +1,6 @@
 # Redis 6.2 compatibility example
 
-Local development only. Default image: `redis:6.2-alpine`. Published host ports: 6379 (loopback only).
+Local development only. Default image: `redis:6.2.24-alpine`. Published host ports: 6379 (loopback only).
 
 ## Start
 

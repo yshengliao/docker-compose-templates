@@ -4,7 +4,7 @@ services:
       context: .
       args:
         DYNAMODB_IMAGE: ${DYNAMODB_IMAGE:-amazon/dynamodb-local:3.1.0}
-    command: ["-jar", "DynamoDBLocal.jar", "-sharedDb", "-dbPath", "./data"]
+    command: ["-jar", "DynamoDBLocal.jar", "-sharedDb", "-disableTelemetry", "-dbPath", "./data"]
     restart: unless-stopped
     ports:
       - "127.0.0.1:${DYNAMODB_PORT:-8000}:8000"

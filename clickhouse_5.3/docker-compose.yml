@@ -1,6 +1,6 @@
 services:
   clickhouse:
-    image: ${CLICKHOUSE_IMAGE:-clickhouse/clickhouse-server:25.3}
+    image: ${CLICKHOUSE_IMAGE:-clickhouse/clickhouse-server:25.3.14.14}
     restart: unless-stopped
     environment:
       CLICKHOUSE_DB: ${CLICKHOUSE_DB:-app}
