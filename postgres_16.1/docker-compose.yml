@@ -1,21 +1,27 @@
 services:
   db:
-    container_name: postgres_db
-    image: postgres:16.1 # Latest stable PostgreSQL version
-    restart: always
+    image: ${POSTGRES_IMAGE:-postgres:16.16}
+    restart: unless-stopped
     ports:
-      - "5432:5432"
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
     environment:
-      POSTGRES_PASSWORD: example
+      POSTGRES_USER: ${POSTGRES_USER:-app}
+      POSTGRES_DB: ${POSTGRES_DB:-app}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
     volumes:
-      - pgdata:/var/lib/postgresql/data # Persistent volume for database data
-
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 5s
+      timeout: 5s
+      retries: 20
   adminer:
-    container_name: adminer_ui
-    image: adminer
-    restart: always
+    image: ${ADMINER_IMAGE:-adminer:5.4.1}
+    restart: unless-stopped
     ports:
-      - "18080:8080" # Expose Adminer on port 18080
-
+      - "127.0.0.1:${ADMINER_PORT:-18080}:8080"
+    depends_on:
+      db:
+        condition: service_healthy
 volumes:
-  pgdata: # Define the volume for PostgreSQL data
+  pgdata:

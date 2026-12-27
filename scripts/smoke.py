@@ -1,0 +1,167 @@
+#!/usr/bin/env python3
+"""Smoke-test Compose examples using isolated projects, random loopback ports and disposable data."""
+from __future__ import annotations
+import argparse, datetime, hashlib, hmac, json, os, re, shutil, socket, struct, subprocess, tempfile, time, uuid
+from pathlib import Path
+from urllib.request import Request, urlopen
+from urllib.error import HTTPError
+
+ROOT = Path(__file__).resolve().parents[1]
+PORT = re.compile(r'\$\{([A-Z][A-Z0-9_]*_PORT):-\d+\}')
+VAR = re.compile(r'\$\{([A-Z][A-Z0-9_]*)[:?}]')
+
+def run(args, *, cwd, env, timeout=120, input_text=None, check=True):
+    result = subprocess.run(args, cwd=cwd, env=env, input=input_text, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=timeout)
+    if check and result.returncode:
+        raise RuntimeError(f"{args[0]} failed ({result.returncode}):\n{result.stdout[-3000:]}")
+    return result
+
+def http(port, path='/', *, data=None, headers=None, method=None):
+    with urlopen(Request(f'http://127.0.0.1:{port}{path}', data=data, headers=headers or {}, method=method), timeout=10) as r:
+        return r.read().decode('utf-8', errors='replace'), dict(r.headers)
+
+def retry(fn, seconds=90):
+    end=time.monotonic()+seconds; last=None
+    while time.monotonic()<end:
+        try: return fn()
+        except Exception as exc: last=exc;time.sleep(2)
+    raise RuntimeError(f'Probe timed out: {last}')
+
+def free_port(used):
+    while True:
+        with socket.socket() as s:
+            s.bind(('127.0.0.1',0));p=s.getsockname()[1]
+        if p not in used:used.add(p);return p
+
+def dynamodb_list(port):
+    # DynamoDB Local accepts arbitrary fake test credentials; no cloud account is contacted.
+    body=b'{}'; now=datetime.datetime.now(datetime.timezone.utc);date=now.strftime('%Y%m%d');stamp=now.strftime('%Y%m%dT%H%M%SZ')
+    host=f'127.0.0.1:{port}';target='DynamoDB_20120810.ListTables'
+    headers={'content-type':'application/x-amz-json-1.0','host':host,'x-amz-date':stamp,'x-amz-target':target}
+    signed=';'.join(headers);canonical='POST\n/\n\n'+''.join(f'{k}:{v}\n' for k,v in headers.items())+'\n'+signed+'\n'+hashlib.sha256(body).hexdigest()
+    scope=f'{date}/us-east-1/dynamodb/aws4_request'
+    def hm(k,v):return hmac.new(k,v.encode(),hashlib.sha256).digest()
+    key=hm(hm(hm(hm(b'AWS4local-secret',date),'us-east-1'),'dynamodb'),'aws4_request')
+    sig=hm(key,'AWS4-HMAC-SHA256\n'+stamp+'\n'+scope+'\n'+hashlib.sha256(canonical.encode()).hexdigest()).hex()
+    headers['Authorization']=f'AWS4-HMAC-SHA256 Credential=local/{scope}, SignedHeaders={signed}, Signature={sig}'
+    assert 'TableNames' in json.loads(http(port,data=body,headers=headers)[0])
+
+def kafka_host_metadata(port):
+    # Read metadata from a localhost broker and check the advertised external listener.
+    client=b'compose-smoke';payload=struct.pack('>hhih',3,0,7,len(client))+client+struct.pack('>i',0)
+    with socket.create_connection(('127.0.0.1',port),timeout=10) as s:
+        s.sendall(struct.pack('>i',len(payload))+payload)
+        def take(n):
+            out=b''
+            while len(out)<n:
+                data=s.recv(n-len(out))
+                if not data:raise OSError('short Kafka response')
+                out+=data
+            return out
+        n=struct.unpack('>i',take(4))[0];assert 0<n<1024*1024
+        msg=take(n); corr,count=struct.unpack_from('>ii',msg,0);assert corr==7 and count>=1
+        _,ln=struct.unpack_from('>ih',msg,8);host=msg[14:14+ln].decode();advertised=struct.unpack_from('>i',msg,14+ln)[0]
+        assert host=='localhost' and advertised==port,(host,advertised,port)
+
+def mcp_probe(port):
+    path='/mcp';sid=None;protocol='2025-03-26'
+    def call(method,params,id=None):
+        nonlocal sid,protocol
+        msg={'jsonrpc':'2.0','method':method,'params':params}
+        if id is not None:msg['id']=id
+        headers={'Content-Type':'application/json','Accept':'application/json, text/event-stream'}
+        if sid: headers.update({'Mcp-Session-Id':sid,'MCP-Protocol-Version':protocol})
+        body,resp=http(port,path,data=json.dumps(msg).encode(),headers=headers)
+        sid=next((v for k,v in resp.items() if k.lower()=='mcp-session-id'),sid)
+        if id is None:return None
+        if body.lstrip().startswith('{'):value=json.loads(body)
+        else:
+            events=[json.loads(x[6:]) for x in body.splitlines() if x.startswith('data: ')]
+            value=next(v for v in events if v.get('id')==id)
+        assert 'error' not in value,value
+        return value['result']
+    init=call('initialize',{'protocolVersion':protocol,'capabilities':{},'clientInfo':{'name':'compose-smoke','version':'1.0'}},1)
+    protocol=init['protocolVersion'];call('notifications/initialized',{})
+    tools=call('tools/list',{},2); names={t['name'] for t in tools['tools']};assert {'qdrant-store','qdrant-find'}<=names,names
+    for i,(text,src) in enumerate([('合成測試：青色蘋果 sample-alpha','alpha'),('合成測試：青色蘋果 sample-beta','beta')],3):
+        result=call('tools/call',{'name':'qdrant-store','arguments':{'information':text,'metadata':{'source':src}}},i);assert not result.get('isError'),result
+    found=call('tools/call',{'name':'qdrant-find','arguments':{'query':'青色蘋果','filter':{'source':'alpha'}}},5)
+    txt=json.dumps(found,ensure_ascii=False);assert not found.get('isError') and 'sample-alpha' in txt and 'sample-beta' not in txt,txt[:1000]
+
+def verify(name, c, ports, control_center=False):
+    def ce(service,*cmd,input_text=None):return c(['exec','-T',service,*cmd],input_text=input_text).stdout.strip()
+    if name=='awsdynamodb_local':retry(lambda:dynamodb_list(ports['DYNAMODB_PORT']))
+    elif name.startswith('clickhouse_'):
+        assert ce('clickhouse','sh','-c','clickhouse-client --user "$CLICKHOUSE_USER" --password "$CLICKHOUSE_PASSWORD" --query "SELECT 1"')=='1'
+    elif name=='mysql_8.3':assert ce('db','sh','-c','MYSQL_PWD="$MYSQL_PASSWORD" mysql -h 127.0.0.1 -u "$MYSQL_USER" "$MYSQL_DATABASE" -N -e "SELECT 1"')=='1'
+    elif name=='postgres_16.1':
+        assert ce('db','sh','-c','PGPASSWORD="$POSTGRES_PASSWORD" psql -h 127.0.0.1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Atc "SELECT 1"')=='1'
+        retry(lambda:http(ports['ADMINER_PORT']))
+    elif name.startswith('redis_'):
+        assert ce('redis','redis-cli','SET','compose_smoke','ok')=='OK';assert ce('redis','redis-cli','GET','compose_smoke')=='ok'
+    elif name=='nsq':
+        retry(lambda:http(ports['NSQD_HTTP_PORT'],'/ping'));http(ports['NSQD_HTTP_PORT'],'/pub?topic=compose-smoke',data=b'synthetic')
+        stats=json.loads(http(ports['NSQD_HTTP_PORT'],'/stats?format=json')[0]);assert any(t['topic_name']=='compose-smoke' and t['message_count']>=1 for t in stats['topics'])
+        retry(lambda:http(ports['NSQ_ADMIN_PORT']))
+    elif name=='jaeger':
+        port=ports['JAEGER_OTLP_HTTP_PORT'];trace=uuid.uuid4().hex;span=uuid.uuid4().hex[:16];now=time.time_ns()
+        payload={'resourceSpans':[{'resource':{'attributes':[{'key':'service.name','value':{'stringValue':'compose-smoke'}}]},'scopeSpans':[{'scope':{'name':'smoke'},'spans':[{'traceId':trace,'spanId':span,'name':'synthetic-span','kind':1,'startTimeUnixNano':str(now),'endTimeUnixNano':str(now+1000000)}]}]}]}
+        retry(lambda:http(port,'/v1/traces',data=json.dumps(payload).encode(),headers={'Content-Type':'application/json'}))
+        def read():
+            result=json.loads(http(ports['JAEGER_UI_PORT'],f'/api/traces/{trace}')[0]);assert result.get('data')
+        retry(read)
+    elif name=='kafka_7.7.0':
+        retry(lambda:kafka_host_metadata(ports['KAFKA_PORT']))
+        ce('kafka-broker','kafka-topics','--bootstrap-server','kafka-broker:29092','--create','--topic','compose-smoke','--partitions','1','--replication-factor','1')
+        ce('kafka-broker','kafka-console-producer','--bootstrap-server','kafka-broker:29092','--topic','compose-smoke',input_text='synthetic\n')
+        out=ce('kafka-broker','kafka-console-consumer','--bootstrap-server','kafka-broker:29092','--topic','compose-smoke','--from-beginning','--max-messages','1','--timeout-ms','15000');assert 'synthetic' in out
+        assert isinstance(json.loads(http(ports['SCHEMA_REGISTRY_PORT'],'/subjects')[0]),list);retry(lambda:http(ports['KAFKA_UI_PORT']))
+        if control_center: retry(lambda:http(ports['CONTROL_CENTER_PORT'],'/health'), seconds=180)
+    elif name=='qdrant_mcp_hybrid':
+        assert 'result' in json.loads(http(ports['QDRANT_PORT'],'/collections')[0]);retry(lambda:mcp_probe(ports['MCP_PORT']),seconds=180)
+    else:raise ValueError(name)
+
+def main():
+    parser=argparse.ArgumentParser();parser.add_argument('templates',nargs='*');parser.add_argument('--context',default='');parser.add_argument('--config-only',action='store_true');parser.add_argument('--control-center',action='store_true',help='also start and probe optional Kafka Control Center');args=parser.parse_args()
+    names=args.templates or sorted(x.parent.name for x in ROOT.glob('*/docker-compose.yml'))
+    docker=['docker']+(['--context',args.context] if args.context else [])
+    results=[]
+    for name in names:
+        source=ROOT/name
+        if not (source/'docker-compose.yml').is_file():raise ValueError(f'Unknown template: {name}')
+        with tempfile.TemporaryDirectory(prefix='compose-smoke-') as temp:
+            dest=Path(temp)/name;shutil.copytree(source,dest,ignore=shutil.ignore_patterns('.env','data','dump','__pycache__','.DS_Store','*.jsonl'))
+            # Never consume inherited credentials or host-port overrides.
+            raw=(dest/'docker-compose.yml').read_text();env={k:v for k,v in os.environ.items() if k not in set(VAR.findall(raw)) and k not in {'COMPOSE_PROJECT_NAME','COMPOSE_PROFILES','COMPOSE_FILE'}}
+            used=set();ports={key:free_port(used) for key in set(PORT.findall(raw))};ports={k:v for k,v in ports.items() if k!='KAFKA_ADVERTISED_HOST'};env.update({k:str(v) for k,v in ports.items()})
+            run([str(ROOT/'scripts/init-env.sh'),str(dest)],cwd=dest,env=env)
+            project='compose-smoke-'+uuid.uuid4().hex[:10];base=docker+['compose','--project-name',project,'--project-directory',str(dest),'-f',str(dest/'docker-compose.yml')]
+            if args.control_center and name=='kafka_7.7.0':base+=['--profile','control-center']
+            def c(cmd,**kwargs):return run(base+cmd,cwd=dest,env=env,**kwargs)
+            success=False;started=False;t=time.monotonic();message=''
+            print('START',name,flush=True)
+            try:
+                config=json.loads(c(['--profile','*','config','--format','json']).stdout)
+                for svc in config['services'].values():
+                    assert 'container_name' not in svc
+                    for port in svc.get('ports',[]):assert port.get('host_ip')=='127.0.0.1',port
+                if not args.config_only:
+                    started=True;c(['up','-d','--build','--wait','--wait-timeout','240'],timeout=720)
+                    verify(name,c,ports,args.control_center)
+                success=True;message='config' if args.config_only else 'runtime probe'
+            except Exception as exc:
+                message=str(exc);print('FAIL',name,message[-2200:],flush=True)
+                if started:
+                    try:print(c(['logs','--tail','50'],check=False).stdout[-3000:],flush=True)
+                    except Exception:pass
+            finally:
+                if started:
+                    try:
+                        cleanup=c(['down','-v','--remove-orphans','--rmi','local'],timeout=120,check=False)
+                        if cleanup.returncode:success=False;message+='; cleanup failed';print(cleanup.stdout[-1500:],flush=True)
+                    except Exception as exc:
+                        success=False;message+='; cleanup failed';print(str(exc),flush=True)
+                row={'template':name,'ok':success,'check':message[:200],'elapsed_s':round(time.monotonic()-t,1)};results.append(row);print('RESULT '+json.dumps(row),flush=True)
+    print('SUMMARY '+json.dumps(results,ensure_ascii=False),flush=True)
+    return 0 if all(x['ok'] for x in results) else 1
+if __name__=='__main__':raise SystemExit(main())

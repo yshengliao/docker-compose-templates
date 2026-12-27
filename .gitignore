@@ -1,17 +1,25 @@
-# Exclude all files
+# Allow only source and reusable examples; never commit runtime data.
 *
-
-# Allow specific files and directories
 !*/
 !.gitignore
 !*.md
 !*.yml
 !LICENSE
-!*/clickhouse-server/*.xml
-!docker_related_config.xml
-!user-custom.xml
-
-# qdrant_mcp_hybrid template
+!**/.env.example
 !qdrant_mcp_hybrid/**/*.py
+!awsdynamodb_local/Dockerfile
+!awsdynamodb_local/.dockerignore
 !qdrant_mcp_hybrid/Dockerfile
-!qdrant_mcp_hybrid/.env.example
+!qdrant_mcp_hybrid/.dockerignore
+!scripts/*.py
+!scripts/*.sh
+**/.env
+**/.env.*
+!**/.env.example
+**/data/
+**/dump/
+**/clickhouse/
+**/qdrant_storage/
+**/__pycache__/
+**/*.jsonl
+**/*.sqlite*

@@ -177,11 +177,13 @@ class QdrantConnector:
                 models.Prefetch(
                     query=query_vector,
                     using=vector_name,
+                    filter=query_filter,
                     limit=prefetch_limit,
                 ),
                 models.Prefetch(
                     query=sparse_query,
                     using=SPARSE_VECTOR_NAME,
+                    filter=query_filter,
                     limit=prefetch_limit,
                 ),
             ],
@@ -241,7 +243,7 @@ class QdrantConnector:
                     )
 
             # Always create indexes for common metadata filter fields
-            for meta_field in ("metadata.book", "metadata.chapter", "metadata.source"):
+            for meta_field in ("metadata.category", "metadata.source", "metadata.document_id"):
                 try:
                     await self._client.create_payload_index(
                         collection_name=collection_name,

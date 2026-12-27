@@ -127,7 +127,7 @@ class QdrantMCPServer(FastMCP):
             :param collection_name: The name of the collection to store the information in, optional.
             :return: A message indicating that the information was stored.
             """
-            await ctx.debug(f"Storing information {information} in Qdrant")
+            await ctx.debug("Storing document in Qdrant")
 
             entry = Entry(content=information, metadata=metadata)
 
@@ -149,7 +149,7 @@ class QdrantMCPServer(FastMCP):
                         "Optional metadata filter as a key-value dict. "
                         "Keys are metadata field names (e.g. 'book', 'chapter', 'source'). "
                         "Values are the expected values to match. "
-                        "Example: {\"book\": \"世界哲學史\"} filters results to that book only."
+                        "Example: {\"book\": \"Example Handbook\"} filters results to that book only."
                     )
                 ),
             ] = None,
@@ -167,7 +167,7 @@ class QdrantMCPServer(FastMCP):
             # Convert simple filter dict to Qdrant Filter
             query_filter = None
             if filter:
-                await ctx.debug(f"Applying metadata filter: {filter}")
+                await ctx.debug("Applying metadata filter")
                 must_conditions = []
                 for key, value in filter.items():
                     must_conditions.append(
@@ -178,7 +178,7 @@ class QdrantMCPServer(FastMCP):
                     )
                 query_filter = models.Filter(must=must_conditions)
 
-            await ctx.debug(f"Finding results for query {query}")
+            await ctx.debug("Searching indexed documents")
 
             entries = await self.qdrant_connector.search(
                 query,

@@ -1,35 +1,18 @@
 FROM python:3.12-slim
-
 WORKDIR /app
-
-# Install system dependencies
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    curl ca-certificates git && \
-    rm -rf /var/lib/apt/lists/*
-
-# Clone official source
-RUN git clone https://github.com/qdrant/mcp-server-qdrant.git .
-
-# Install Python dependencies (加上 --no-deps 可減少不必要套件)
-RUN pip install --no-cache-dir -e .
-
-# Install Gemini SDK for Gemini embedding provider
-RUN pip install --no-cache-dir google-genai
-
-# Install fastembed for sparse (BM25) vector generation
-RUN pip install --no-cache-dir fastembed
-
-# Inject Gemini embedding provider patches
-COPY patches/gemini.py        src/mcp_server_qdrant/embeddings/gemini.py
-COPY patches/types_patch.py   src/mcp_server_qdrant/embeddings/types.py
+# Pin upstream source because the local patches replace internal modules.
+ARG MCP_QDRANT_REF=f161fe03b3f577dfae09d999039d57f76e6ff216
+RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certificates git \
+    && rm -rf /var/lib/apt/lists/* \
+    && git init && git remote add origin https://github.com/qdrant/mcp-server-qdrant.git \
+    && git fetch --depth=1 origin "$MCP_QDRANT_REF" && git checkout --detach FETCH_HEAD \
+    && test "$(git rev-parse HEAD)" = "$MCP_QDRANT_REF"
+RUN pip install --no-cache-dir . google-genai
+COPY patches/gemini.py src/mcp_server_qdrant/embeddings/gemini.py
+COPY patches/types_patch.py src/mcp_server_qdrant/embeddings/types.py
 COPY patches/factory_patch.py src/mcp_server_qdrant/embeddings/factory.py
-
-# Inject hybrid search patches (overrides upstream qdrant.py & mcp_server.py)
-COPY patches/qdrant_patch.py      src/mcp_server_qdrant/qdrant.py
-COPY patches/mcp_server_patch.py  src/mcp_server_qdrant/mcp_server.py
-
-# 減少 image 大小
-RUN apt-get clean && rm -rf /var/lib/apt/lists/* /tmp/* /root/.cache
-
-# Default entrypoint
+COPY patches/qdrant_patch.py src/mcp_server_qdrant/qdrant.py
+COPY patches/mcp_server_patch.py src/mcp_server_qdrant/mcp_server.py
+# Install after patching so the installed package actually contains the patches.
+RUN pip install --no-cache-dir --no-deps --force-reinstall .
 ENTRYPOINT ["mcp-server-qdrant"]

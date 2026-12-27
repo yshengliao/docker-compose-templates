@@ -1,9 +1,16 @@
 services:
   redis:
-    container_name: redis6
-    image: redis:6-alpine # Update to the latest stable version
-    restart: always
+    image: ${REDIS_IMAGE:-redis:6.2-alpine}
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
     ports:
-      - "6379:6379"
+      - "127.0.0.1:${REDIS_PORT:-6379}:6379"
     volumes:
-      - ./data:/data # Persistent data storage
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+volumes:
+  redis-data:

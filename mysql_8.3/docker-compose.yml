@@ -1,18 +1,21 @@
 services:
   db:
-    container_name: mysql_db # Custom container name for MySQL
-    image: mysql:8.3 # MySQL version 8.3
-    command: --default-authentication-plugin=mysql_native_password # Using native password plugin (legacy compatibility)
-    restart: always # Always restart the container if it stops
+    image: ${MYSQL_IMAGE:-mysql:8.4.13}
+    restart: unless-stopped
     ports:
-      - "3306:3306" # Expose MySQL default port
+      - "127.0.0.1:${MYSQL_PORT:-3306}:3306"
     environment:
-      MYSQL_ROOT_PASSWORD: example # Root password for MySQL
-      MYSQL_DATABASE: exampledb # Default database (optional)
-      MYSQL_USER: user # Non-root MySQL user (optional)
-      MYSQL_PASSWORD: password # Password for the non-root MySQL user (optional)
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Set MYSQL_ROOT_PASSWORD in .env}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-app}
+      MYSQL_USER: ${MYSQL_USER:-app}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?Set MYSQL_PASSWORD in .env}
     volumes:
-      - mysql-data:/var/lib/mysql # Persistent storage for MySQL data
-
+      - mysql-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "MYSQL_PWD=\"$$MYSQL_PASSWORD\" mysql -h 127.0.0.1 -u \"$$MYSQL_USER\" \"$$MYSQL_DATABASE\" -N -e 'SELECT 1'"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 25s
 volumes:
-  mysql-data: # Volume for storing MySQL data
+  mysql-data:

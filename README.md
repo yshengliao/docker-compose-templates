@@ -2,54 +2,65 @@
 
 [English](README.md) | [繁體中文](README.hant.md)
 
----
+![AI-assisted maintenance](https://img.shields.io/badge/AI--assisted-maintenance-blue) ![Scope: local development](https://img.shields.io/badge/scope-local%20development-green)
 
-A collection of ready-to-use Docker Compose templates for local development.
+Reusable Docker Compose examples for local development and testing, including an AI knowledge-retrieval stack. Templates use generic names, scoped named volumes and loopback-only host ports. The AI label describes AI-assisted maintenance, not a security certification.
 
 ## Templates
 
-| Template | Description | Key Image(s) |
-|---|---|---|
-| [awsdynamodb_local](./awsdynamodb_local/) | AWS DynamoDB Local | `amazon/dynamodb-local` |
-| [clickhouse_4.8](./clickhouse_4.8/) | ClickHouse OLAP database | `clickhouse/clickhouse-server:24.8` |
-| [clickhouse_5.3](./clickhouse_5.3/) | ClickHouse OLAP database (LTS) | `clickhouse/clickhouse-server:25.3` |
-| [jaeger](./jaeger/) | Jaeger distributed tracing | `jaegertracing/all-in-one:latest` |
-| [kafka_7.7.0](./kafka_7.7.0/) | Confluent Kafka + Schema Registry + UI | `confluentinc/cp-kafka:7.7.0` |
-| [mysql_8.3](./mysql_8.3/) | MySQL relational database | `mysql:8.3` |
-| [nsq](./nsq/) | NSQ distributed messaging | `nsqio/nsq` |
-| [postgres_16.1](./postgres_16.1/) | PostgreSQL + Adminer | `postgres:16.1` |
-| [qdrant_mcp_hybrid](./qdrant_mcp_hybrid/) | Qdrant + MCP Server (Hybrid Search) | `qdrant/qdrant` + custom build |
-| [redis_6](./redis_6/) | Redis in-memory store | `redis:6-alpine` |
-| [redis_7.0.11](./redis_7.0.11/) | Redis in-memory store | `redis:7.0.11-alpine` |
+| Template | Description | Default image(s) | Host ports |
+|---|---|---|---|
+| [awsdynamodb_local](./awsdynamodb_local/) | DynamoDB Local (persistent local database) | `amazon/dynamodb-local:3.1.0` + build | 8000 |
+| [clickhouse_4.8](./clickhouse_4.8/) | ClickHouse 24.8 compatibility example | `clickhouse/clickhouse-server:24.8` | 8123, 9000 |
+| [clickhouse_5.3](./clickhouse_5.3/) | ClickHouse 25.3 compatibility example | `clickhouse/clickhouse-server:25.3` | 8123, 9000 |
+| [jaeger](./jaeger/) | Jaeger v2 in-memory tracing | `jaegertracing/jaeger:2.15.0` | 16686, 4317, 4318 |
+| [kafka_7.7.0](./kafka_7.7.0/) | Kafka KRaft + Schema Registry + UI | `confluentinc/cp-kafka:7.7.13` | 9092, 8081, 8080 |
+| [mysql_8.3](./mysql_8.3/) | MySQL 8.4 LTS (historical path retained) | `mysql:8.4.13` | 3306 |
+| [nsq](./nsq/) | NSQ distributed messaging | `nsqio/nsq:v1.3.0` | 4150, 4151, 4160, 4161, 4171 |
+| [postgres_16.1](./postgres_16.1/) | PostgreSQL 16 + Adminer | `postgres:16.16` | 5432, 18080 |
+| [qdrant_mcp_hybrid](./qdrant_mcp_hybrid/) | AI / MCP / multilingual dense + sparse retrieval | `qdrant/qdrant:v1.20.4 + MCP build` | 6333, 8800 |
+| [redis_6](./redis_6/) | Redis 6.2 compatibility example | `redis:6.2-alpine` | 6379 |
+| [redis_7.0.11](./redis_7.0.11/) | Redis 7.2 (historical path retained) | `redis:7.2.17-alpine` | 6379 |
 
-## Quick Start
+## Quick start
 
-```bash
+Requires Docker Engine or a compatible local VM (including OrbStack), Docker Compose v2, and OpenSSL for generating credentials. No cloud account is required for the default examples.
+
+```sh
 git clone https://github.com/yshengliao/docker-compose-templates.git
-cd docker-compose-templates/<template-directory>
+cd docker-compose-templates
+./scripts/init-env.sh postgres_16.1
+cd postgres_16.1
 docker compose up -d
+docker compose ps
 ```
 
-## Docker Compose Version Notice
+`init-env.sh` writes a permission-restricted `.env` with random database passwords or a Kafka cluster ID where required. It never overwrites an existing `.env`. Templates without an environment file need no initialisation. To change a port or image, use the environment variable documented in that template. Compose project names isolate containers and named volumes; choose distinct host ports if running several examples together.
 
-The `version` attribute in `docker-compose.yml` is no longer required in modern Docker Compose and has been removed from all templates.
+Stop services with `docker compose down`. It preserves named volume data. `docker compose down -v` removes the data and is only appropriate for disposable environments.
 
-## Security Notes
+## AI / retrieval example
 
-These templates favor convenience for **local development**. Review the following before using them anywhere beyond your local machine:
+See [Qdrant + MCP Hybrid](qdrant_mcp_hybrid/README.md). The default multilingual model runs locally after the first public model download; remote Gemini is explicitly opt-in. The example demonstrates storing and retrieving synthetic documents using metadata filtering, not multi-tenant authorization.
 
-- **Port binding**: Most services publish their ports on all interfaces (`0.0.0.0`). To restrict access, bind to `127.0.0.1:PORT:PORT` or use a firewall.
-- **Example passwords**: Values such as MySQL `example`/`password`, PostgreSQL `example`, and ClickHouse `*1234` (plus the empty default-user password) are placeholders — change them before any non-local use.
-- **Services without authentication by default**: Redis, the Qdrant REST API, the ClickHouse `default` user (which also allows any IP via `::/0`), NSQ, Kafka UI / Control Center, Adminer, the Jaeger UI, and DynamoDB Local (`awsdynamodb_local`, which accepts any credentials) ship with no auth. Do not expose them to untrusted networks.
-- **`latest` / untagged images**: qdrant, jaeger, kafka-ui, and adminer use `latest`; nsq (`nsqio/nsq`) and awsdynamodb_local (`amazon/dynamodb-local`) are untagged, which also resolves to `latest`. Pin a specific version for reproducible deployments.
-- **No TLS**: Traffic is plaintext. Put a reverse proxy / TLS termination in front for any remote access.
+## Validation
 
-The [`qdrant_mcp_hybrid`](./qdrant_mcp_hybrid/) template includes additional, template-specific security notes.
+```sh
+python3 scripts/smoke.py --config-only
+python3 scripts/smoke.py --context orbstack
+python3 scripts/smoke.py --context orbstack qdrant_mcp_hybrid
+python3 scripts/smoke.py --context orbstack --control-center kafka_7.7.0
+```
+
+The smoke harness uses a temporary copy, a fresh project name, random loopback ports, generated credentials, and disposable volumes. It performs scoped runtime probes and tears down only its own project. It never attaches to a running user project. Image pulls and the MCP build may take several minutes. See [TESTING.md](TESTING.md) for the release verification scope. A passed smoke test is not a production security audit.
+
+## Security and compatibility
+
+- Published ports bind `127.0.0.1` by default. Services without authentication (Qdrant, MCP, Adminer, Redis, NSQ, Kafka UI, Jaeger and DynamoDB Local) must not be exposed to untrusted networks. Container-to-container traffic is still plaintext and trusted within the project.
+- Do not commit `.env`, local dumps, exported memories, database data or model caches. Example passwords are generated locally; the application database account is not a production credential. Changing `.env` does not rotate credentials in existing persisted databases.
+- Use upstream image documentation to select supported versions, pin digests for repeatability, and review upgrade/migration notes. Historical folder names remain for compatibility even when defaults change. ClickHouse 24.8/25.3 and Redis 6.2 are compatibility examples with version-series tags, not claims of current security support. Control Center is optional and subject to Confluent licensing.
+- The defaults are for local development, not production. No public port, TLS termination, multi-tenant access control, backups or HA guarantee is supplied. Model-dependent retrieval quality must be evaluated with representative documents.
 
 ## License
 
-CC0 1.0 Universal — see [LICENSE](./LICENSE).
-
-## Disclaimer
-
-These templates are for personal development use. Evaluate their suitability for your own needs, especially in production environments.
+CC0 1.0 Universal; see [LICENSE](LICENSE). Third-party container images, models, and upstream source have their own terms.

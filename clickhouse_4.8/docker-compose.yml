@@ -1,37 +1,30 @@
 services:
   clickhouse:
-    container_name: clickhouse
-    image: clickhouse/clickhouse-server:24.8  # Using ClickHouse version 24.8
-    volumes:
-      - "./clickhouse:/var/lib/clickhouse"  # Persistent data storage
-      - "./clickhouse-server:/etc/clickhouse-server"  # Configuration files
-      - "./dump:/dump"  # Directory for dump files (backup/restore)
+    image: ${CLICKHOUSE_IMAGE:-clickhouse/clickhouse-server:24.8}
+    restart: unless-stopped
+    environment:
+      CLICKHOUSE_DB: ${CLICKHOUSE_DB:-app}
+      CLICKHOUSE_USER: ${CLICKHOUSE_USER:-app}
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:?Set CLICKHOUSE_PASSWORD in .env}
+      CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: "1"
     ports:
-      - "8123:8123"  # HTTP interface for queries
-      - "9000:9000"  # Native TCP interface for clients/services
-      #- "9004:9004"  # MySQL interface (uncomment if needed)
-      #- "9005:9005"  # PostgreSQL interface (uncomment if needed)
-      - "9009:9009"  # Internal communication port
-    deploy:
-      resources:
-        limits:
-          cpus: "2.0"  # Limit to 2 CPU cores
-          memory: "4G"  # Limit to 4GB memory
-      restart_policy:
-        condition: on-failure  # Restart on failure
-    logging:
-      driver: "json-file"  # Log using JSON format
-      options:
-        max-size: "500k"  # Max size per log file: 500KB
-        max-file: "5"     # Keep a maximum of 5 log files
+      - "127.0.0.1:${CLICKHOUSE_HTTP_PORT:-8123}:8123"
+      - "127.0.0.1:${CLICKHOUSE_NATIVE_PORT:-9000}:9000"
+    volumes:
+      - clickhouse-data:/var/lib/clickhouse
+    healthcheck:
+      test: ["CMD-SHELL", "clickhouse-client --user \"$$CLICKHOUSE_USER\" --password \"$$CLICKHOUSE_PASSWORD\" --query 'SELECT 1'"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
     ulimits:
-      nproc: 65535  # Limit the number of processes
       nofile:
-        soft: 262144  # Soft limit on file descriptors
-        hard: 262144  # Hard limit on file descriptors
-    networks:
-      - clickhouse  # Custom ClickHouse network
-
-networks:
-  clickhouse:
-    driver: bridge  # Bridge network for container communication
+        soft: 262144
+        hard: 262144
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+volumes:
+  clickhouse-data:

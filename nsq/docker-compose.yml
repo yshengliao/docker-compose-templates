@@ -1,40 +1,29 @@
 services:
   nsqlookupd:
-    container_name: nsqlookupd # Custom container name for NSQ Lookup Daemon
-    image: nsqio/nsq # NSQ Lookup Daemon to coordinate communication
-    command: /nsqlookupd # Start nsqlookupd
-    restart: always # Always restart the container if it fails
+    image: ${NSQ_IMAGE:-nsqio/nsq:v1.3.0}
+    command: /nsqlookupd
+    restart: unless-stopped
     ports:
-      - "4160:4160" # TCP port for nsqd connections
-      - "4161:4161" # HTTP port for clients to discover nsqd nodes
-    networks:
-      - nsq-network # Attach to the dedicated NSQ network
-
+      - "127.0.0.1:${NSQ_LOOKUP_TCP_PORT:-4160}:4160"
+      - "127.0.0.1:${NSQ_LOOKUP_HTTP_PORT:-4161}:4161"
   nsqd:
-    container_name: nsqd # Custom container name for NSQ Daemon
-    image: nsqio/nsq # NSQ Daemon to handle messages
-    command: /nsqd --lookupd-tcp-address=nsqlookupd:4160 # Connect to nsqlookupd
-    restart: always
+    image: ${NSQ_IMAGE:-nsqio/nsq:v1.3.0}
+    command: ["/nsqd", "--lookupd-tcp-address=nsqlookupd:4160", "--broadcast-address=${NSQ_BROADCAST_ADDRESS:-nsqd}", "--data-path=/data"]
+    restart: unless-stopped
     depends_on:
-      - nsqlookupd # Ensure nsqlookupd starts before nsqd
+      - nsqlookupd
     ports:
-      - "4150:4150" # TCP port for receiving messages
-      - "4151:4151" # HTTP port for clients to publish messages
-    networks:
-      - nsq-network # Same network as nsqlookupd
-
+      - "127.0.0.1:${NSQD_TCP_PORT:-4150}:4150"
+      - "127.0.0.1:${NSQD_HTTP_PORT:-4151}:4151"
+    volumes:
+      - nsq-data:/data
   nsqadmin:
-    container_name: nsqadmin # Custom container name for NSQ Admin interface
-    image: nsqio/nsq # NSQ Admin interface for monitoring
-    command: /nsqadmin --lookupd-http-address=nsqlookupd:4161 # Connect to nsqlookupd for monitoring
-    restart: always
+    image: ${NSQ_IMAGE:-nsqio/nsq:v1.3.0}
+    command: ["/nsqadmin", "--lookupd-http-address=nsqlookupd:4161"]
+    restart: unless-stopped
     depends_on:
-      - nsqlookupd # Ensure nsqlookupd starts before nsqadmin
+      - nsqlookupd
     ports:
-      - "4171:4171" # Web UI for monitoring NSQ
-    networks:
-      - nsq-network # Same network as other NSQ services
-
-networks:
-  nsq-network:
-    driver: bridge # Use bridge network for container communication
+      - "127.0.0.1:${NSQ_ADMIN_PORT:-4171}:4171"
+volumes:
+  nsq-data:
